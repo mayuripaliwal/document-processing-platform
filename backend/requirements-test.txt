@@ -37,3 +37,8 @@ pytest==9.1.1
 pytest-asyncio==1.4.0
 coverage==7.17.5
 pytest-cov==7.1.0
+
+pymupdf==2.1
+pymupdf4llm==2.1
+pymupdf_layout==2.1
+pypdfium2==5.14.0

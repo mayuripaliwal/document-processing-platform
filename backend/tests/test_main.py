@@ -4,6 +4,9 @@ from app import main
 import pytest
 from app.storage import LocalStorage
 from sqlalchemy.exc import SQLAlchemyError
+from app.models import DocumentStatus
+from sqlalchemy import text
+from app import worker
 
 if sys.platform=="win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -40,6 +43,7 @@ def create_document(client, pdf_content=b"%PDF-1.\n Test PDF Content\n%%EOF"):
     return client.post('/documents',files={
         "file":("test_pdf",pdf_content,"application/pdf")
     })
+
 def test_signup(client):
     """
     - Test sign up is successful - 201
@@ -403,3 +407,107 @@ def test_get_document_file(client):
     
     assert response.status_code==404
 
+@pytest.mark.asyncio
+async def test_search_documents(client, test_pdf, test_session_local, db_session, monkeypatch):
+    """
+    - Tests the /search API
+    - Mocks generate_answer to avoid calling LLM API
+    - Mocks check_user_usage_quota to avoid redis client setup
+    """
+    assert create_user(client, "user@example.com","stringst").status_code==201
+        
+    assert login_user(client, "user@example.com","stringst").status_code==200
+
+    # create document
+
+    response = create_document(client, test_pdf)
+
+    assert response.status_code==201
+
+    # store chunks and embeddings
+    monkeypatch.setattr(worker, "SessionLocal", test_session_local)
+
+    ctx={
+        "file_storage":client.app.state.file_storage,
+        "embedding_model":client.app.state.embedding_model,
+        "job_try":1
+    }
+
+    document_id=1
+
+    await worker.process_document(ctx, document_id)
+
+    # verify worker added document_chunks and embeddings to database
+    result=await db_session.execute(text(
+        "SELECT COUNT(*) FROM document_chunks " \
+        "WHERE document_id=:document_id"
+        ),{
+            "document_id":document_id,
+        })
+
+    result=result.scalar_one()
+
+    assert result>0
+
+    # verify worker updated document status
+    result=await db_session.execute(text(
+        "SELECT id FROM documents " \
+        "WHERE id=:document_id " \
+        "AND document_status=:status"
+        ),{
+            "document_id":document_id,
+            "status":DocumentStatus.COMPLETED
+        })
+
+    result=result.scalar_one_or_none()
+
+    assert result==document_id   
+
+    answer_part="B-tree indexes organize database records." 
+    section_title="Database Indexes"
+    query="How do B-tree index work?"
+
+    async def mock_generate_answer(query:str, search_results:list[dict[str, int | str]], groq_client):
+        relevant_chunk_id=3
+        return [
+            {
+                "text":answer_part,
+                "citations":[relevant_chunk_id]
+            }
+        ]
+        
+    monkeypatch.setattr(main, "generate_answer", mock_generate_answer)
+
+    async def mock_check_user_usage_quota(request, user_id):
+        return True
+
+    monkeypatch.setattr(main, "check_user_usage_quota", mock_check_user_usage_quota)    
+    
+    response=client.get(f"/documents/{document_id}/search",
+    params={
+        "query":query
+    })
+
+    assert response.status_code==200
+
+    data=response.json()[0]
+
+    assert "answer_part" in data
+
+    assert data["answer_part"]==answer_part
+    assert "citations" in data
+
+    citations=data["citations"][0]
+
+    assert len(citations)==4
+
+    assert "page_no" in citations
+    assert "section_title" in citations
+    assert "bboxes" in citations
+    assert "content" in citations
+
+    assert citations["page_no"]>0
+    assert len(citations["bboxes"])>0
+    assert len(citations["bboxes"][0])==5
+    assert len(citations["content"])>0
+    assert citations["section_title"]==section_title

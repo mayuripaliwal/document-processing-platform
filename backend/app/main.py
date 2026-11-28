@@ -696,14 +696,20 @@ async def deleteDocumentByID(document_id:int, user_id:int, db:AsyncSession)->boo
         await db.rollback()
         raise
 
+def get_query_embedding(query:str, embedding_model):
+    """
+    - Return query embedding for given query using given embedding model
+    """
+    query_embedding= next(embedding_model.query_embed(query))
+    query_embedding=query_embedding.tolist()
+    return query_embedding
+
 async def getSearchAnswer(groq_client, query:str, user_id:int, document_id:int, embedding_model, db):
     """
     - DB helper to get answer for a search query 
     - Returns None when could not generate an answer
     """
-    query_embedding=await run_in_threadpool(lambda:next(embedding_model.query_embed(query)))
-
-    query_embedding=query_embedding.tolist()
+    query_embedding=await run_in_threadpool(get_query_embedding,query, embedding_model)
 
     rrf_rank_constant=60
 

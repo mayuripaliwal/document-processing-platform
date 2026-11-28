@@ -4,11 +4,10 @@ from app.database import get_db
 from app.main import app
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, text
+from sqlalchemy import text
 import pytest_asyncio
-from app.models import Document, User
 from app.storage import LocalStorage
-from app import main
+from pathlib import Path
 
 TEST_DATABASE_URL=os.environ["TEST_DATABASE_URL"]
 
@@ -27,7 +26,6 @@ def client(tmp_path, monkeypatch):
     - Provides a test client `client`
     - Overrides `get_db` to `override_get_db` which provides a test db session
     """
-    monkeypatch.setattr(main, "load_embedding_model", lambda:None)
     app.dependency_overrides[get_db]=override_get_db
 
     with TestClient(app) as client:
@@ -46,3 +44,18 @@ async def cleanup_db():
     async with TestSessionLocal() as db:
         await db.execute(text("TRUNCATE TABLE documents, users RESTART IDENTITY CASCADE"))
         await db.commit()
+
+@pytest.fixture
+def test_pdf():
+    pdf_path=Path(__file__).parent/"test_pdf.pdf"
+
+    return pdf_path.read_bytes()
+
+@pytest_asyncio.fixture
+async def db_session():
+    async with TestSessionLocal() as db:
+        yield db
+
+@pytest.fixture
+def test_session_local():
+    return TestSessionLocal

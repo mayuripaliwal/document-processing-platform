@@ -71,16 +71,16 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
     }
     return (
         <main
-        className="mt-4 ml-8 mr-8 mx-auto"
+        className="w-full max-w-4xl px-4 sm:px-6 mx-auto"
         >
         <header className="mb-8 text-center">
             <div className="mb-4 text-4xl">✦</div>
 
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
                 Ask your documents
             </h1>
 
-            <p className="mt-3 text-gray-500">
+            <p className="mt-3 text-sm sm:text-base text-gray-500">
                 Find answers from your uploaded PDFs using AI.
             </p>
         </header>
@@ -98,7 +98,7 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
                 className="w-full resize-y border-0 bg-transparent p-2 text-gray-800 outline-none placeholder:text-gray-400 focus:ring-0"
             />
 
-            <div className="flex items-center justify-between border-t border-gray-100 pt-3">
+            <div className="flex flex-wrap gap-3 items-center justify-between border-t border-gray-100 pt-3">
                 <span className="text-xs text-gray-400">
                     {query.length}/{MAX_QUERY_LENGTH} characters
                 </span>
@@ -122,7 +122,7 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
         {/* Answer */}
             {!loading && answer && answer.length>0 && (
                 <section className="mt-8 mb-8">
-                    <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+                    <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 shadow-sm">
                         <div className="mb-4 flex items-center gap-2">
                             <span className="text-xl text-blue-600">✦</span>
                             <h2 className="text-lg font-semibold text-gray-900">
@@ -142,7 +142,7 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
                                 </ReactMarkdown>
                                 
                                 {part.citations.length>0 &&(
-                                    <div>
+                                    <div className="mt-3 flex flex-col gap-2">
                                         {part.citations.map(({page_no, section_title, bboxes, content}, index)=>{
                                             const preview=removeMarkdown(content);
                                             return (
@@ -150,7 +150,7 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
                                                 type="button"
                                                 key={index}
                                                 onClick={()=>handleClickCitation(page_no,bboxes)}
-                                                className="text-sm rounded-lg bg-blue-100 m-1 p-1 hover:bg-blue-200"
+                                                className="block w-full max-w-full text-left break-words text-sm rounded-lg bg-blue-100 p-1 hover:bg-blue-200"
                                                 >
                                                     <p
                                                     className="font-semibold text-left m-2"

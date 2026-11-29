@@ -22,6 +22,10 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
         withCredentials:true
     }),[fileUrl]);
 
+    const [containerWidth, setContainerWidth]=useState(0);
+
+    const [originalPageWidth, setOriginalPageWidth]=useState(null);
+
     useEffect(()=>{
         setGoToPage(String(pageNumber))
     },[pageNumber]);
@@ -30,10 +34,23 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
         setPageRendered(false);
     },[pageNumber]);
 
+    useEffect(()=>{
+        const element=pageRef.current;
+        if (!element) return;
+        const observer=new ResizeObserver((entries)=>{
+            const width=entries[0].contentRect.width;
+            setContainerWidth(width);
+        });
+
+        observer.observe(element);
+
+        return () => observer.disconnect();
+    },[]);
+
     return (
         <>
         <div 
-        className="flex w-full min-w-0"
+        className="w-full min-w-0"
         >
             
             <Document
@@ -61,7 +78,7 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
             }
             >
                 <div
-                className="flex items-center gap-4 justify-center"
+                className="flex flex-wrap gap-2 items-center px-2 mb-2 mt-2 sm:gap-4 justify-center"
                 >
                     <button
                     disabled={pageNumber<=1}
@@ -89,7 +106,7 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
                             value={goToPage}
                             onChange={(event)=>setGoToPage(event.target.value)}
                             disabled={!numPages}
-                            className="w-12 rounded-md border border-slate-200 px-2 py-1 text-center text-sm font-medium outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-50"
+                            className="w-6 sm:w-12 rounded-md border border-slate-200 px-2 py-1 text-center text-sm font-medium outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-50"
                         />
                     </form>
                     <button
@@ -100,21 +117,27 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
                     </button>
                 </div>
                 <div
-                className="relative inline-block"
+                className="relative mx-auto  w-full max-w-[900px] min-w-0"
                 ref={pageRef}
                 >
                     <Page 
                     pageNumber={pageNumber}
                     onRenderSuccess={()=>setPageRendered(true)}
+                    width={containerWidth>0?containerWidth:undefined}
+                    onLoadSuccess={(pdfPage)=>{
+                        setOriginalPageWidth(pdfPage.originalWidth);
+                    }}
                     ></Page>
-                    {pageRendered && selectedBboxes.map((bbox, index)=>{
+                    {pageRendered && containerWidth>0 && originalPageWidth &&  selectedBboxes.map((bbox, index)=>{
                         
                         const [page, x0, y0, x1, y1] = bbox;
                         if (page!==pageNumber) return;
-                        const top=y0;
-                        const left=x0;
-                        const height=y1-y0;
-                        const width=x1-x0;
+
+                        const scale=containerWidth/originalPageWidth;
+                        const top=y0*scale;
+                        const left=x0*scale;
+                        const height=(y1-y0)*scale;
+                        const width=(x1-x0)*scale;
                         return (
                             <div
                             key={index}

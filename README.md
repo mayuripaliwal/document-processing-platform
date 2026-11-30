@@ -18,6 +18,73 @@ https://github.com/user-attachments/assets/79f31021-8881-4ed0-9b6a-46684e18ede0
 ### 2. My Documents
 ![My Documents](/frontend/public/My_Documents_Demo_Screenshot.png)
 
+## Run with Docker
+
+1. Make sure [Docker Desktop](https://www.docker.com/products/docker-desktop/) is **installed and running**.
+
+2. Clone the repository:
+
+    ```bash
+    git clone https://github.com/mayuripaliwal/document-processing-platform.git
+    cd document-processing-platform
+    ```
+
+3. Environment setup prerequisites:
+- A Groq API key for AI-powered features.
+- Supabase Credentials in /backend/.env are optional, so skip them if environment is set to development (which is the set default in .env.example)
+- Create .env file in /backend (It can be copied from /backend/.env.example)
+- Replace the placeholders for these variables in .env file:
+    - JWT_SECRET_KEY:
+        - Generate using this command:
+        ```bash
+        python3 -c "import secrets; print(secrets.token_hex(32))"
+        ```
+
+    - GROQ_API_KEY:
+        - Get Groq API key from: https://console.groq.com/keys
+
+4. Start the application:
+
+    ```bash
+    docker compose up --build -d
+    ```
+
+    - The backend automatically enables the pgvector extension and applies Alembic database migrations before starting the API server.
+
+    - The frontend waits for the backend health check to pass before starting.
+
+5. Once the containers are running, open the frontend at:
+
+    ```text
+    http://localhost:5173
+    ```
+
+6. API docs can be viewed at:
+
+    ```text
+    http://localhost:8000/docs
+    ```
+
+7. Docker Compose starts the complete application stack:
+
+* React + Vite frontend
+* FastAPI backend
+* PostgreSQL database 
+* Redis
+* ARQ background worker
+
+8. To stop the application:
+
+    ```bash
+    docker compose down
+    ```
+
+9. To erase database and document file volumes
+
+    ```bash
+    docker compose down -v
+    ```
+
 ## Architecture Diagram - Document Processing
 
 ```mermaid

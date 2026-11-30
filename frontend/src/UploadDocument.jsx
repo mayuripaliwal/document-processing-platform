@@ -2,6 +2,7 @@ import { DocumentTextIcon } from '@heroicons/react/24/outline';
 import {useRef, useState} from "react";
 import {formatFileSize} from "./Documents";
 import {AUTH_STATUSES} from "./AuthConfig";
+import axios from "axios";
 
 export default function UploadDocument({setNewUpload, setAuthStatus}) {
     const BACKEND_URL=import.meta.env.VITE_BACKEND_URL;
@@ -14,6 +15,8 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
 
     const [selectedFile, setSelectedFile]=useState(null);
 
+    const [uploadProgress, setUploadProgress]=useState(0);
+
     async function handleSelectDocument(){
         fileInputRef.current?.click();
     }
@@ -25,43 +28,51 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
         try{
             setUploadingDocument(true);
             setFileUploadErrorMessage("");
+            setUploadProgress(0);
             const formData=new FormData();
             formData.append("file", selectedFile);
 
-            const response=await fetch(`${BACKEND_URL}/documents`,{
-                method:"POST",
-                credentials:"include",
-                body:formData,    
+            const response=await axios.post(`${BACKEND_URL}/documents`,
+                formData,
+                {
+                withCredentials:true,
+                onUploadProgress:(progressEvent)=>{
+                    if (progressEvent.total){
+                        const percent=Math.round(
+                            (progressEvent.loaded/progressEvent.total)*100
+                        );
+                        setUploadProgress(percent);
+                    }
+                }
             });
-
-            if (!response.ok){
-                if (response.status===413){
-                    setFileUploadErrorMessage("Could not upload file. File size exceeds upload limit")
-                }
-                else if (response.status===415){
-                    setFileUploadErrorMessage("Could not upload file. File is not a valid PDF.")
-                }
-                else if (response.status===400){
-                    setFileUploadErrorMessage("Could not upload file. File name is not valid.")
-                }
-                else if (response.status===401){
-                    setFileUploadErrorMessage("Please login to continue.");
-                    setAuthStatus(AUTH_STATUSES.LOGGED_OUT);
-                }
-                else if (response.status===500){
-                    setFileUploadErrorMessage("Unable to upload file. Please try again.");
-                }
-            }
-            else{
+            if (response.status===201){
                 setNewUpload(count=>count+1);
             }
         }
         catch(error){
-            setFileUploadErrorMessage("Unable to connect to the server. Please try again.");
+            const status=error.response?.status;
+            if (status===413){
+                setFileUploadErrorMessage("Could not upload file. File size exceeds upload limit")
+            }
+            else if (status===415){
+                setFileUploadErrorMessage("Could not upload file. File is not a valid PDF.")
+            }
+            else if (status===400){
+                setFileUploadErrorMessage("Could not upload file. File name is not valid.")
+            }
+            else if (status===401){
+                setFileUploadErrorMessage("Please login to continue.");
+                setAuthStatus(AUTH_STATUSES.LOGGED_OUT);
+            }
+            else if (status===500){
+                setFileUploadErrorMessage("Unable to upload file. Please try again.");
+            }
+            else setFileUploadErrorMessage("Unable to connect to the server. Please try again.");
         }
         finally{
             setSelectedFile(null);
             setUploadingDocument(false);
+            setUploadProgress(0);
         }
     }
   return (
@@ -96,6 +107,7 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
         />
         <button
         type="button"
+        disabled={uploadingDocument}
         onClick={handleSelectDocument}
         className="relative block w-full rounded-lg border-2 border-dashed border-gray-300 p-10 text-center hover:border-indigo-400 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
         >
@@ -122,6 +134,26 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
         >
             Upload Document
         </button>
+        {/**Upload progress bar */}
+        {uploadingDocument && (
+            <div className="mt-4 w-full">
+                <div className="mb-1 flex justify-between text-sm">
+                    <span className="text-gray-600">
+                        Uploading document...
+                    </span>
+                    <span className="font-medium text-indigo-600">
+                        {uploadProgress}%
+                    </span>
+                </div>
+
+                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                    <div
+                        className="h-full rounded-full bg-indigo-500 transition-all duration-200"
+                        style={{ width: `${uploadProgress}%` }}
+                    />
+                </div>
+            </div>
+        )}
     </div>
     <p
     className="py-2 text-red-600 text-sm"

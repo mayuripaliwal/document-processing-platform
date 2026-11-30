@@ -3,7 +3,7 @@
 [![codecov](https://codecov.io/gh/mayuripaliwal/document-processing-platform/branch/main/graph/badge.svg)](https://codecov.io/gh/mayuripaliwal/document-processing-platform)
 ![GitHub License](https://img.shields.io/github/license/mayuripaliwal/document-processing-platform)
 
-A full-stack application for uploading, searching, and querying PDF documents.
+QueryPDF lets you upload PDF documents and provides AI-powered answers to your questions with chunk-level citations. Clicking a citation navigates to the page on which the source is present and highlights the cited text in the original PDF, making it easy to verify the information.
 
 ## Link
 [Try Query PDF](https://querypdf.vercel.app/)
@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/79f31021-8881-4ed0-9b6a-46684e18ede0
 
 3. Environment setup prerequisites:
 - A Groq API key for AI-powered features.
-- Supabase Credentials in /backend/.env are optional, so skip them if environment is set to development (which is the set default in .env.example)
+- Supabase Credentials in /backend/.env are optional, so skip them when ENVIRONMENT is set to development (which is the set default in .env.example)
 - Create .env file in /backend (It can be copied from /backend/.env.example)
 - Replace the placeholders for these variables in .env file:
     - JWT_SECRET_KEY:

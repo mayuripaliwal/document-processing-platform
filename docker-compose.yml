@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      - POSTGRES_DB=postgres
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+  postgres_test:
+    image: pgvector/pgvector:pg17
+    environment:
+      - POSTGRES_DB=postgres_test
+      - POSTGRES_USER=postgres_test
+      - POSTGRES_PASSWORD=postgres_test
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres_test -d postgres_test"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/postgres
+
+      - TEST_DATABASE_URL=postgresql+psycopg://postgres_test:postgres_test@postgres_test:5432/postgres_test
+
+      - JWT_SECRET_KEY=your-jwt-secret-key
+
+      - ENVIRONMENT=development
+
+      - GROQ_API_KEY=your-groq-api-key
+      - GROQ_MODEL=openai/gpt-oss-20b
+
+      - FRONTEND_URL=http://localhost:5173
+
+      - DAILY_USER_USAGE_QUOTA_SEARCH_API=10
+
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD","redis-cli", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    
+  worker:
+    build: ./backend
+    command: arq app.worker.WorkerSettings
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - ENVIRONMENT=development
+      - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_BACKEND_URL=http://localhost:8000
+
+volumes:
+  uploads:
+
+
+

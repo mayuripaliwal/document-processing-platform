@@ -100,15 +100,16 @@ async def lifespan(app:FastAPI):
     try:
         logger.info("Initializing embedding model...")
         app.state.embedding_model=await run_in_threadpool(load_embedding_model)
-        # s3_client for ObjectStorage
-        logger.info("Initializing s3 client...")
-        s3_client=boto3.client(
-            "s3",
-            endpoint_url=os.environ["SUPABASE_S3_ENDPOINT"],
-            region_name=os.environ["SUPABASE_S3_REGION"],
-            aws_access_key_id=os.environ["SUPABASE_ACCESS_KEY_ID"],
-            aws_secret_access_key=os.environ["SUPABASE_SECRET_ACCESS_KEY"]
-        )
+        # ObjectStorage
+        logger.info("Initializing storage service...")
+        if IS_PRODUCTION:
+            s3_client=boto3.client(
+                "s3",
+                endpoint_url=os.environ["SUPABASE_S3_ENDPOINT"],
+                region_name=os.environ["SUPABASE_S3_REGION"],
+                aws_access_key_id=os.environ["SUPABASE_ACCESS_KEY_ID"],
+                aws_secret_access_key=os.environ["SUPABASE_SECRET_ACCESS_KEY"]
+            )
 
         app.state.file_storage=ObjectStorage(s3_client) if IS_PRODUCTION else LocalStorage(FILE_STORAGE_DIR)
         yield

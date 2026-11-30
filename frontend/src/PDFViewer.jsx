@@ -45,7 +45,7 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
         observer.observe(element);
 
         return () => observer.disconnect();
-    },[]);
+    },[pageRendered]);
 
     return (
         <>

@@ -14,7 +14,6 @@ export function formatFileSize(file_size_bytes){
     }
     return `${file_size_bytes} B`;
 }
-const DOCUMENT_STATUS_POLLING_DURATION_MS =  3000;
 export default function Documents({setAuthStatus}){
     const BACKEND_URL=import.meta.env.VITE_BACKEND_URL;
     const [documents, setDocuments] =useState([]);
@@ -41,7 +40,7 @@ export default function Documents({setAuthStatus}){
         return date.toLocaleDateString();
     }
 
-    const getUserDocuments=useCallback(async()=>{
+    async function getUserDocuments(){
         setGetDocumentsError("");
         setDeleteDocumentsError("");
         setLoadingDocuments(true);
@@ -65,7 +64,15 @@ export default function Documents({setAuthStatus}){
             }
             else{
                 const result=await response.json();
-                setDocuments(result["documents"]);
+                setDocuments(prevDocuments=>result["documents"].map(newDocument => {
+                    const existingDocument = prevDocuments.find(
+                        doc => doc.id === newDocument.id
+                    );
+
+                    return existingDocument?.document_status === "PROCESSING"
+                        ? { ...newDocument, message: existingDocument.message }
+                        : newDocument;
+                }));
                 setTotal(result["total"]);
                 setHasMore(result["hasMore"]);
                 return result["documents"];
@@ -78,46 +85,36 @@ export default function Documents({setAuthStatus}){
         finally{
             setLoadingDocuments(false);
         }
-    },[BACKEND_URL, setAuthStatus, offset]);
+    }
 
     {/**This use effect is for updating documents whenever a new document is uploaded 
     or when fetching next page  */}
     useEffect(()=>{
         getUserDocuments()
-    },[newUpload])
+    },[newUpload, offset])
 
-    {/**This use effect is for polling document status */}
+    {/**Server sent events for document status */}
     useEffect(()=>{
-        const hasPendingDocuments=documents.some(
-            document=>document.document_status==="UPLOADED" ||
-            document.document_status==="PROCESSING"
-        );
-        if (!hasPendingDocuments) return;
-
-        let timeoutId;
-        let cancelled = false;
-        
-        async function pollDocuments(){
-            const latestDocuments = await getUserDocuments();
-            if (cancelled) return;
-
-            const shouldContinue = latestDocuments===null || latestDocuments.some(
-                document=>document.document_status==="UPLOADED" ||
-                document.document_status==="PROCESSING"
-            );
-
-            if (shouldContinue){
-                timeoutId=setTimeout(pollDocuments, DOCUMENT_STATUS_POLLING_DURATION_MS);
+        const eventSource=new EventSource(
+            `${BACKEND_URL}/documents/status`,
+            {
+                withCredentials:true
             }
+        )
+    
+        eventSource.onmessage=(event)=>{
+            const data=JSON.parse(event.data);
+            setDocuments(prevDocuments=>prevDocuments.map(document=>document.id===data.document_id?{...document, ...data}:document))
         }
 
-        timeoutId=setTimeout(pollDocuments, DOCUMENT_STATUS_POLLING_DURATION_MS);
+        eventSource.onerror=(error)=>{
+            console.log(error);
+        }
 
         return () => {
-            cancelled = true;
-            clearTimeout(timeoutId);
+            eventSource.close();
         }
-    },[documents, getUserDocuments])
+    },[BACKEND_URL]);
 
     async function handleDeleteDocument(documentId) {
         setDeleteDocumentsError("");
@@ -142,6 +139,34 @@ export default function Documents({setAuthStatus}){
             setDeleteDocumentsError("Unable to connect to the server. Please try again.")
         }
     }
+
+    const statusColors={
+        UPLOADED:"ring-1 ring-inset text-amber-600 ring-amber-200",
+        PROCESSING:"ring-1 ring-inset text-blue-600 ring-blue-200",
+        COMPLETED:"ring-1 ring-inset text-green-600 ring-green-200",
+        FAILED:"ring-1 ring-inset text-red-600 ring-red-200"
+    }
+    const stageProgress = {
+        CHUNKING: 0,
+        GENERATING_EMBEDDINGS: 50,
+        SAVING_CHUNKS: 99
+    };
+    const statusMessage={
+        UPLOADED:"File uploaded",
+        PROCESSING:"Processing",
+        COMPLETED:"Ready",
+        FAILED:"Failed to process file"
+    };
+    const stageMessage={
+        CHUNKING:`Splitting document into chunks`,
+        GENERATING_EMBEDDINGS: "Generating embeddings...",
+        SAVING_CHUNKS:"Storing chunks and embeddings...",
+    }
+    const stageNumber = {
+        CHUNKING: "1/3",
+        GENERATING_EMBEDDINGS: "2/3",
+        SAVING_CHUNKS: "3/3"
+    };
 
     return (
         <div
@@ -174,24 +199,21 @@ export default function Documents({setAuthStatus}){
         {documents.length>0 && (
             
             <div
-            className="mx-auto w-full lg:max-w-full max-w-5xl overflow-x-auto "
+            className=""
             >
             <ul
-            className="min-w-[750px] divide-y divide-gray-200"
+            className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4"
             >
-                {/**Documents table header */}
-                <li className="grid grid-cols-5 gap-4 bg-gray-50 py-3 text-sm font-semibold text-gray-600">
-                    <span>Document</span>
-                    <span>File Size</span>
-                    <span>Date Uploaded</span>
-                    <span>Status</span>
-                    <span>Delete</span>
-                </li>
-                {/**Documents table data */}
-                {documents.map((document)=>(
-                    <li 
-                    key={document.id}
-                    className="grid grid-cols-5 items-center gap-4 py-4 hover:bg-gray-100"
+            {/**Documents table data */}
+            {documents.map((document)=>{
+                const progress = stageProgress[document.message] ?? 0;
+                return (
+                <li 
+                key={document.id}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-gray-200 bg-white px-5 py-3 shadow-sm transition hover:shadow-md"
+                >
+                    <div
+                    className="flex justify-between gap-3 items-start"
                     >
                         <Link
                         to={`/documents/${document.id}`}
@@ -200,10 +222,35 @@ export default function Documents({setAuthStatus}){
                             {document.file_name}
                         </Link>
                         <span
-                        className="text-sm text-gray-600"
-                        >
-                            {formatFileSize(document.file_size_bytes)}
+                        className={`w-fit shrink-0 rounded-full px-3 py-1 text-xs ${statusColors[document.document_status]||"text-gray-600 bg-gray-100"}`}
+                        >   
+                            {statusMessage[document.document_status]}
                         </span>
+                    </div>
+                    {/**Document status message */}
+                    {document.document_status==="PROCESSING" && document.message &&(
+                        <p
+                        className="text-sm text-blue-600"
+                        >
+                            Step {stageNumber[document.message]} · {stageMessage[document.message]}
+                        </p>
+                    )}
+                    {document.document_status === "PROCESSING" && (
+                    <div className="space-y-2">
+                        <div className="h-2 w-full rounded-full bg-blue-100 overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-blue-600 transition-all duration-900"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
+                    </div>
+                    )}
+                    <div
+                    className="flex items-center justify-between gap-2 border-t border-gray-100 pt-3"
+                    >
+                    <div
+                    className="flex items-center gap-4 text-sm text-gray-500"
+                    >
                         <span
                         className="text-sm text-gray-600"
                         >   
@@ -211,24 +258,23 @@ export default function Documents({setAuthStatus}){
                         </span>
                         <span
                         className="text-sm text-gray-600"
-                        >   
-                            {document.document_status}
-                        </span>
-                        <span
                         >
-                        <button
-                        onClick={()=>handleDeleteDocument(document.id)}
-                        >
-                            <TrashIcon
-                            className="w-6 h-6 text-red-600"
-                            />
-                        </button>
+                            {formatFileSize(document.file_size_bytes)}
                         </span>
-                    </li>
+                    </div>
+                    {/**Delete icon */}
+                    <button
+                    onClick={()=>handleDeleteDocument(document.id)}
+                    >
+                        <TrashIcon
+                        className="w-6 h-6 text-red-600"
+                        />
+                    </button>
+                    </div>
+                </li>
 
-                ))}
+            )})}
             </ul>
-            
             <div className="mt-6 flex items-center justify-center gap-4">
                 <button
                     disabled={offset === 0 || loadingDocuments}

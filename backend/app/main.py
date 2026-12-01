@@ -138,6 +138,7 @@ async def get_user(request:Request,db:AsyncSession=Depends(get_db))->int:
     """
     - Dependency function for APIs that require authentication
     - Verifies that the user is authenticated
+    - Returns user_id of the user
     - If no token or token is expired or invalid or user id not found in db - raises 401 
     """
     jwt_access_token=request.cookies.get("access_token")
@@ -513,6 +514,32 @@ async def getDocumentFile(document_id: int, user_id:int=Depends(get_user),db=Dep
         headers={
             "Content-Disposition":"inline"
         }
+    )
+
+@app.get('/documents/status')
+async def events_document(user_id=Depends(get_user)):
+    """
+    - SSE connection to send document_status updates to client with a given user_id
+    - This connection only sends updates documents belonging to the client
+    """
+    async def event_generator():
+        pubsub=app.state.redis_pool.pubsub()
+        channel=f"user:{user_id}:document:*"
+
+        await pubsub.psubscribe(channel)
+
+        try:
+            async for message in pubsub.listen():
+                if message["type"]=="pmessage":
+                    data=json.loads(message["data"])
+
+                    yield f"data: {json.dumps(data)}\n\n"
+        finally:
+            await pubsub.punsubscribe(channel)
+            await pubsub.aclose()
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream"
     )
 
 def verifyPassword(password_hash:str,password:str)->bool:

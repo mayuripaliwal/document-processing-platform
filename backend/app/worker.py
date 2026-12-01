@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from arq.worker import create_worker
 from contextlib import asynccontextmanager
 import pymupdf
+import json
 
 load_dotenv()
 
@@ -62,19 +63,21 @@ async def home():
         "status":"ok"
     }
 
-async def extract_document_storage_key(document_id:int)->str | None:
+async def extract_document_storage_key(document_id:int)->tuple | None:
     """
-    - Extracts the document storage_key for a given document ID from db
+    - Returns the document storage_key and user_id for a given document ID from db
     - Returns None if document does not exist
     """
     async with SessionLocal() as db:
-        result=await db.execute(select(Document.stored_file_name).where(Document.id==document_id))
-        storage_key=result.scalar_one_or_none()
+        result=await db.execute(select(Document.stored_file_name, Document.user_id).where(Document.id==document_id))
+        result=result.one_or_none()
 
-        if storage_key is None:
+        if result is None:
             return None
+
+        storage_key, user_id=result
         
-        return storage_key
+        return (storage_key, user_id)
 
 async def extract_embeddings(chunks,model):
     """
@@ -134,21 +137,23 @@ async def process_document(ctx,document_id:int):
     - Extracts document text from the document for a given document_id
     - Stores its text chunks in document_chunks table
     """    
+    channel=None
     try:
         # 1. Extract storage_key of the document from DB
         try:
-            storage_key=await extract_document_storage_key(document_id)
+            result=await extract_document_storage_key(document_id)
             logger.info("Extracted storage_key for document_id: %s", document_id)
         except Exception:
             logger.exception("Failed to extract storage_key for document_id: %s", document_id)
             raise
 
-        if storage_key is None:
+        if result is None:
             # document does not exist, means it got deleted after it was added 
             # and before worker could process it
             logger.info("storage_key does not exist for document_id: %s", document_id)
             return 
 
+        storage_key, user_id=result
         # 2. Retrieve file from file storage
 
         try:
@@ -167,8 +172,21 @@ async def process_document(ctx,document_id:int):
             document_id,
             DocumentStatus.PROCESSING
         )
+
+        # 4. Publish document_status update using Redis pubsub
+        redis= ctx['redis']
+        channel=f"user:{user_id}:document:{document_id}"
+        event={
+            "document_id":document_id,
+            "document_status":DocumentStatus.PROCESSING.value,
+            "message":"CHUNKING"
+        }
+        await redis.publish(
+            channel,
+            json.dumps(event)
+        )
         
-        # 4. Extract text and metadata from file for each chunk
+        # 5. Extract text and metadata from file for each chunk
         
         try:
             chunks=await asyncio.to_thread(extract_chunks,file)
@@ -177,8 +195,17 @@ async def process_document(ctx,document_id:int):
             raise
         finally:
             file.close()
-
-        # 5. Generate embeddings from chunks
+        # 6. Update document_status through pubsub
+        event={
+            "document_id":document_id,
+            "document_status":DocumentStatus.PROCESSING.value,
+            "message":"GENERATING_EMBEDDINGS"
+        }
+        await redis.publish(
+            channel,
+            json.dumps(event)
+        )
+        # 7. Generate embeddings from chunks
         
         try:
             logger.info("Extracting embeddings for document_id: %s with %s chunks", document_id, len(chunks))
@@ -190,8 +217,17 @@ async def process_document(ctx,document_id:int):
             raise
 
         logger.info("Extracted embeddings for document_id: %s", document_id)
-
-        # 6. Save chunks and embeddings in DB
+        # 8. Update document_status through pubsub
+        event={
+            "document_id":document_id,
+            "document_status":DocumentStatus.PROCESSING.value,
+            "message":"SAVING_CHUNKS"
+        }
+        await redis.publish(
+            channel,
+            json.dumps(event)
+        )
+        # 9. Save chunks and embeddings in DB
         
         try:
             await save_document_chunk_details(document_id,chunks, embeddings)
@@ -199,17 +235,27 @@ async def process_document(ctx,document_id:int):
             logger.exception("Failed to save chunks and embeddings for document_id: %s", document_id)
             raise
 
-        # 7. Update document status to COMPLETED
+        # 10. Update document status to COMPLETED
         
         await updateDocumentStatus(
             document_id,
             DocumentStatus.COMPLETED
         )
 
+        # 11. Publish document_status update using redis pubsub
+        event={
+            "document_id":document_id,
+            "document_status":DocumentStatus.COMPLETED.value
+        }
+        await redis.publish(
+            channel,
+            json.dumps(event)
+        )
+
         logger.info("Saved chunks and embeddings for document_id: %s", document_id)
 
     except asyncio.CancelledError:
-        logger.exception("Processing failed for document_id=%s, attempt=%s", document_id, ctx["job_try"])
+        logger.exception("Task cancelled for document_id=%s, attempt=%s", document_id, ctx["job_try"])
         raise
 
     except Exception:
@@ -219,6 +265,15 @@ async def process_document(ctx,document_id:int):
                 document_id,
                 DocumentStatus.FAILED
             )
+            if channel is not None:
+                event={
+                    "document_id":document_id,
+                    "document_status":DocumentStatus.FAILED.value
+                }
+                await redis.publish(
+                    channel,
+                    json.dumps(event)
+                )
         raise
 
 

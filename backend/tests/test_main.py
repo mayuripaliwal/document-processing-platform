@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models import DocumentStatus
 from sqlalchemy import text
 from app import worker
+import redis.asyncio as redis
 
 if sys.platform=="win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -427,10 +428,18 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
     # store chunks and embeddings
     monkeypatch.setattr(worker, "SessionLocal", test_session_local)
 
+    REDIS_URL="redis://127.0.0.1:6379/0"
+
+    redis_client=redis.from_url(
+        REDIS_URL,
+        decode_responses=True
+    )
+
     ctx={
         "file_storage":client.app.state.file_storage,
         "embedding_model":client.app.state.embedding_model,
-        "job_try":1
+        "job_try":1,
+        "redis":redis_client
     }
 
     document_id=1

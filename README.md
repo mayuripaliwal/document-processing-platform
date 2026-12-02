@@ -13,10 +13,10 @@ QueryPDF lets you upload PDF documents and provides AI-powered answers to your q
 https://github.com/user-attachments/assets/79f31021-8881-4ed0-9b6a-46684e18ede0
 
 ### 1. Ask Documents
-![Ask Documents](/frontend/public/Ask_Documents_Screenshot.png)
+<img src="frontend/public/Ask_Documents_Screenshot.png" width="700"/>
 
 ### 2. My Documents
-![My Documents](/frontend/public/My_Documents_Demo_Screenshot.png)
+<img src="frontend/public/My_Documents_Demo_Screenshot.png" width="700"/>
 
 ## Run with Docker
 
@@ -93,19 +93,27 @@ flowchart LR
     BE[Backend<br/>FastAPI]
     U([User])
     W[Background Worker<br/>ARQ]
-    R[(Redis)]
-    OS[(Supabase<br/>Object Storage)]
+
+    subgraph R[Redis]
+    Q[Arq Job Queue]
+    PS[Pub/Sub Channels]
+    end
+
+    FS[(File Storage)]
     U <--> FE
     FE <-->|HTTP Requests/Responses| BE
+    BE-->|SSE document_status updates|FE
 
     BE --> |Store document metadata|DB[(PostgreSQL<br/>Database)]
-    BE -->|Store uploaded document| OS
+    BE -->|Store uploaded document| FS
 
-    BE -->|Enqueue process_document|R
-    R-->|Consume job process_document|W
+    BE -->|Enqueue process_document|Q
+    BE-->|Subscribe to document_status events|PS
+    W-->|Publish document_status events|PS
+    Q-->|Consume job process_document|W
 
     W -->|Store chunks, embeddings and metadata| DB
-    OS --> |Retrieve uploaded document|W
+    FS --> |Retrieve uploaded document|W
 ```
 
 ## Tech Stack
@@ -122,7 +130,7 @@ flowchart LR
 |Embedding Model| Sentence Transformers (`all-MiniLM-L6-v2`)|
 |LLM Integration| Groq API|
 |Background Job Processing| ARQ|
-|Cache| Redis|
+|Job queue & Pub/Sub| Redis|
 |Authentication| JWT, Argon2|
 |Testing| pytest|
 |Deployment|Frontend-Vercel, Backend and Worker-Render, Database-Neon, Object Storage-Supabase, Redis-Upstash|
@@ -138,6 +146,25 @@ flowchart LR
 
 > Note: Citation validation ensures that citations returned by the LLM correspond to chunks actually retrieved from the document. It does not guarantee that those chunks directly support the generated answer.
 
+## Design Decisions
+
+### Chunk-level citations and PDF Highlighting
+- Used layout-aware chunking strategy instead of recursive character text splitting to preserve bounding-box coordinates.
+- Stored bbox coordinates, page number and section title for each chunk.
+- To ensure highlight overlay maps directly on to the chunk text, I used a resize observer on the rendered PDF page to scale the overlay coordinates based on its width, keeping highlight overlays accurately aligned with the cited text across different screen sizes.
+
+### IFileStorage abstraction
+- Designed a file storage abstraction to switch between LocalStorage and ObjectStorage based on environment(development/production).
+- This abstraction makes it easy to test the code without adding ObjectStorage client in tests, as well as easier to extend to other file storage implementations.
+
+### Asynchronous document processing
+- Used ARQ with Redis to enqueue document processing jobs and execute them separately in a worker process.
+- Used SSE instead of polling in frontend to get near real-time document_status updates as the worker processes the job.
+- Used Redis Pub/Sub to connect document_status event in worker to the backend.
+
+### Hybrid Retrieval with Reciprocal Rank Fusion(RRF)
+- Implemented a hybrid search strategy combining cosine similarity(pgvector) using embeddings and exact keyword match, and generated final ranks using RRF to retrieve top 10 chunks.
+
 ## API Endpoints
 
 |Method|Route|Authentication|Description|
@@ -151,6 +178,7 @@ flowchart LR
 |`DELETE`|`/documents/{document_id}`|Yes| Deletes the document with the given `document_id`|
 |`GET`|`/documents/{document_id}/search`|Yes|Returns answer and its sources for a user query for a given `document_id`|
 |`GET`|`/documents/{document_id}/file`|Yes|Returns document object for a given `document_id` using a streaming response|
+|`GET`|`/documents/status`|Yes|Returns document_status updates for the authenticated `user_id` using streaming response|
 
 
 ## Database Schema

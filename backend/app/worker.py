@@ -98,7 +98,7 @@ async def extract_embeddings(chunks,model):
     for chunk in chunks:
         chunk_texts.append(chunk.text)
 
-    embeddings=await asyncio.to_thread(lambda:list(model.embed(chunk_texts, batch_size=2)))
+    embeddings=await asyncio.to_thread(lambda:list(model.embed(chunk_texts, batch_size=1)))
 
     return [embedding.tolist() for embedding in embeddings]
 
@@ -113,7 +113,7 @@ def extract_chunks(file:BinaryIO):
     with pymupdf.open(stream=file, filetype="pdf") as pdf:
         log_memory("Pymupdf opened file for chunking")
         
-        chunks=pdf.to_chunks(max_tokens=400)
+        chunks=pdf.to_chunks(max_tokens=400, use_ocr=False)
 
     return chunks
 

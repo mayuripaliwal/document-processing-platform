@@ -113,7 +113,7 @@ def extract_chunks(file:BinaryIO):
     with pymupdf.open(stream=file, filetype="pdf") as pdf:
         log_memory("Pymupdf opened file for chunking")
         
-        chunks=pdf.to_chunks(max_tokens=400, use_ocr=True)
+        chunks=pdf.to_chunks(max_tokens=400, use_ocr=False)
 
     return chunks
 

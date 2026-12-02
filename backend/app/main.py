@@ -92,7 +92,7 @@ DAILY_USER_USAGE_QUOTA_SCRIPT="""
 """
 
 DEMO_USER_ID=int(os.getenv("DEMO_USER_ID")) if os.getenv("DEMO_USER_ID") else None
-DEMO_DOCUMENT_ID=int(os.getenv("DEMO_DOCUMENT_ID")) if int(os.getenv("DEMO_DOCUMENT_ID")) else None
+DEMO_DOCUMENT_ID=int(os.getenv("DEMO_DOCUMENT_ID")) if os.getenv("DEMO_DOCUMENT_ID") else None
 
 limiter=Limiter(
     key_func=get_remote_address

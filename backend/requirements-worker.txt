@@ -28,3 +28,5 @@ pymupdf==2.1
 pymupdf4llm==2.1
 pymupdf_layout==2.1
 pypdfium2==5.14.0
+
+psutil==7.2.2

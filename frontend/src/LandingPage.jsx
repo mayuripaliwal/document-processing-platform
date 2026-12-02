@@ -162,6 +162,12 @@ export default function LandingPage() {
                   >
                     Watch Demo
                   </a>
+                  <Link
+                    to="/demo"
+                    className="relative z-10 rounded-md border border-gray-900 px-3.5 py-2.5 text-sm font-semibold text-gray-900 shadow-xs hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  >
+                    Try with Sample PDF
+                  </Link>
                 </div>
               </div>
 

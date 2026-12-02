@@ -176,7 +176,7 @@ flowchart LR
 |`POST`|`/documents`|Yes|Uploads a document for a user|
 |`GET`|`/documents`|Yes|Fetches all documents for a given user|
 |`DELETE`|`/documents/{document_id}`|Yes| Deletes the document with the given `document_id`|
-|`GET`|`/documents/{document_id}/search`|Yes|Returns answer and its sources for a user query for a given `document_id`|
+|`POST`|`/documents/{document_id}/search`|Yes|Returns answer and its sources for a user query for a given `document_id`|
 |`GET`|`/documents/{document_id}/file`|Yes|Returns document object for a given `document_id` using a streaming response|
 |`GET`|`/documents/status`|Yes|Returns document_status updates for the authenticated `user_id` using streaming response|
 

@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, status, Depends, Response, Request, UploadFile, File, Query
-from app.schemas import UserAccount
+from app.schemas import UserAccount, SearchQuery
 from argon2 import PasswordHasher
 from fastapi.concurrency import run_in_threadpool
 from app.database import get_db
@@ -24,6 +24,9 @@ from fastapi.responses import StreamingResponse
 from app.storage import FileTooLargeError, InvalidFileNameError, MAX_FILE_READ_BYTES, IFileStorage, LocalStorage, ObjectStorage, FILE_STORAGE_DIR
 import boto3
 from typing import BinaryIO
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 logger=logging.getLogger(__name__)
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(funcName)s: %(message)s",level=logging.INFO)
@@ -88,6 +91,13 @@ DAILY_USER_USAGE_QUOTA_SCRIPT="""
     return 1
 """
 
+DEMO_USER_ID=int(os.environ["DEMO_USER_ID"])
+DEMO_DOCUMENT_ID=int(os.environ["DEMO_DOCUMENT_ID"])
+
+limiter=Limiter(
+    key_func=get_remote_address
+)
+
 @asynccontextmanager
 async def lifespan(app:FastAPI):
     logger.info("Initializing redis pool...")
@@ -112,6 +122,12 @@ async def lifespan(app:FastAPI):
             )
 
         app.state.file_storage=ObjectStorage(s3_client) if IS_PRODUCTION else LocalStorage(FILE_STORAGE_DIR)
+
+        app.state.limiter=limiter
+        app.add_exception_handler(
+            RateLimitExceeded,
+            _rate_limit_exceeded_handler
+        )
         yield
     finally:
         if s3_client is not None:
@@ -244,7 +260,7 @@ async def login(user:UserAccount,response:Response, db:AsyncSession=Depends(get_
     """
     - Authenticate user with password verification
     - Stores JWT access token in http-Only Cookie
-    - Returns `HTTP_404_NOT_FOUND` when account does not exist
+    - Returns `HTTP_404_NOT_FOUND` when account does not exist or is a demo account
     - Returns `HTTP_401_UNAUTHORIZED` when invalid password
     """
     user_details=await getUserByEmail(user.email,db)
@@ -441,8 +457,8 @@ async def deleteDocument(document_id:int, user_id:int=Depends(get_user),db=Depen
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-@app.get("/documents/{document_id}/search", status_code=status.HTTP_200_OK)
-async def search_documents(request:Request,document_id:int, query:str=Query(min_length=1,max_length=200), user_id:int=Depends(get_user),db:AsyncSession=Depends(get_db)):
+@app.post("/documents/{document_id}/search", status_code=status.HTTP_200_OK)
+async def search_documents(request:Request,document_id:int, search_query:SearchQuery, user_id:int=Depends(get_user),db:AsyncSession=Depends(get_db)):
     """
     - Returns answer to user query based on document text.
     - Returns 429 when daily usage quota hit.
@@ -453,7 +469,7 @@ async def search_documents(request:Request,document_id:int, query:str=Query(min_
     """
     await check_user_usage_quota(request, user_id)
 
-    query=query.strip()
+    query=search_query.query.strip()
 
     if not query:
         raise HTTPException(
@@ -476,7 +492,7 @@ async def search_documents(request:Request,document_id:int, query:str=Query(min_
     if answer is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Service unavailable at the momemt."
+            detail="Service unavailable at the moment."
         )
 
     if len(answer)==0:
@@ -515,6 +531,53 @@ async def getDocumentFile(document_id: int, user_id:int=Depends(get_user),db=Dep
             "Content-Disposition":"inline"
         }
     )
+
+@app.post('/demo/documents/search', status_code=status.HTTP_200_OK)
+@limiter.limit("2/minute")
+@limiter.limit("2/day")
+async def searchDemoDocument(request:Request, search_query:SearchQuery, db=Depends(get_db)):
+    """
+    - Returns answer to query from demo document
+    """
+    query=search_query.query.strip()
+    
+    if not query:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Search query cannot be empty."
+        )
+
+    await check_user_usage_quota(request, DEMO_USER_ID)
+    try:
+        embedding_model=request.app.state.embedding_model
+    except Exception:
+        logger.exception("Failed to load embedding model")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This service is currently unavailable."
+        )
+    answer=await getSearchAnswer(
+        query=query, 
+        document_id=DEMO_DOCUMENT_ID,
+        user_id=DEMO_USER_ID, 
+        embedding_model=embedding_model,
+        groq_client=request.app.state.groq_client,
+        db=db
+        )
+
+    if answer is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service unavailable at the moment."
+        )
+
+    if len(answer)==0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested resource could not be found."
+        )
+    
+    return answer
 
 @app.get('/documents/status')
 async def events_document(user_id=Depends(get_user)):
@@ -579,7 +642,7 @@ async def createUser(email:str,password_hash:str,db:AsyncSession):
 async def getUserByEmail(email:str,db:AsyncSession):
     """
     - Db helper to fetch user_id,password_hash from a given email
-    - Returns none when email does not exist
+    - Returns none when email does not exist or user_id is `DEMO_USER_ID`
     """
 
     result=await db.execute(
@@ -589,6 +652,11 @@ async def getUserByEmail(email:str,db:AsyncSession):
     user=result.one_or_none()
 
     if user is None:
+        return None
+
+    user_id, _=user
+
+    if user_id==DEMO_USER_ID:
         return None
 
     return user

@@ -8,7 +8,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     import.meta.url
 ).toString()
 
-export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedBboxes}){
+export default function PDFViewer({file, setPageNumber, pageNumber, selectedBboxes}){
     const [numPages, setNumPages]=useState(null);
     const [goToPage, setGoToPage]=useState(1);
     const [loadError, setLoadError]=useState("");
@@ -16,11 +16,6 @@ export default function PDFViewer({fileUrl, setPageNumber, pageNumber, selectedB
     const [pageRendered, setPageRendered]=useState(false);
 
     const pageRef=useRef(null);
-
-    const file=useMemo(()=>({
-        url:fileUrl,
-        withCredentials:true
-    }),[fileUrl]);
 
     const [containerWidth, setContainerWidth]=useState(0);
 

@@ -18,6 +18,7 @@ from arq.worker import create_worker
 from contextlib import asynccontextmanager
 import pymupdf
 import json
+import psutil
 
 load_dotenv()
 
@@ -63,6 +64,16 @@ async def home():
         "status":"ok"
     }
 
+def log_memory(stage:str):
+    """
+    - Logs process memory
+    """
+    process=psutil.Process(os.getpid())
+
+    memory_mb=process.memory_info().rss/(1024*1024)
+
+    logger.info("[MEMORY] [%s] RSS: %.2f MB",stage,memory_mb)
+
 async def extract_document_storage_key(document_id:int)->tuple | None:
     """
     - Returns the document storage_key and user_id for a given document ID from db
@@ -87,19 +98,20 @@ async def extract_embeddings(chunks,model):
     for chunk in chunks:
         chunk_texts.append(chunk.text)
 
-    embeddings=await asyncio.to_thread(lambda:list(model.embed(chunk_texts, batch_size=8)))
-    embeddings=[embedding.tolist() for embedding in embeddings]
+    embeddings=await asyncio.to_thread(lambda:list(model.embed(chunk_texts, batch_size=2)))
 
-    return embeddings
+    return [embedding.tolist() for embedding in embeddings]
 
 def extract_chunks(file:BinaryIO):
     """
     Returns chunks of max_size=400 from given file
     """
+    log_memory("Before seeking file for chunking")
     file.seek(0)
-    pdf_bytes=file.read()
+    log_memory("After seeking file for chunking")
 
-    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+    with pymupdf.open(stream=file, filetype="pdf") as pdf:
+        log_memory("Pymupdf opened file for chunking")
         
         chunks=pdf.to_chunks(max_tokens=400)
 
@@ -140,6 +152,7 @@ async def process_document(ctx,document_id:int):
     channel=None
     try:
         # 1. Extract storage_key of the document from DB
+        log_memory("Start process_document")
         try:
             result=await extract_document_storage_key(document_id)
             logger.info("Extracted storage_key for document_id: %s", document_id)
@@ -155,6 +168,7 @@ async def process_document(ctx,document_id:int):
 
         storage_key, user_id=result
         # 2. Retrieve file from file storage
+        log_memory("Before retrieve file from file storage")
 
         try:
             file=await asyncio.to_thread(ctx["file_storage"].get, storage_key)
@@ -167,6 +181,7 @@ async def process_document(ctx,document_id:int):
             raise
 
         # 3. Update document status
+        log_memory("After retrieve file from file storage")
                 
         await updateDocumentStatus(
             document_id,
@@ -174,6 +189,7 @@ async def process_document(ctx,document_id:int):
         )
 
         # 4. Publish document_status update using Redis pubsub
+        log_memory("Before publish document_status update using Redis pubsub")
         redis= ctx['redis']
         channel=f"user:{user_id}:document:{document_id}"
         event={
@@ -185,8 +201,11 @@ async def process_document(ctx,document_id:int):
             channel,
             json.dumps(event)
         )
+        log_memory("After publish document_status update using Redis pubsub")
         
         # 5. Extract text and metadata from file for each chunk
+
+        log_memory("Before chunking")
         
         try:
             chunks=await asyncio.to_thread(extract_chunks,file)
@@ -195,6 +214,7 @@ async def process_document(ctx,document_id:int):
             raise
         finally:
             file.close()
+        log_memory("After chunking")
         # 6. Update document_status through pubsub
         event={
             "document_id":document_id,
@@ -206,6 +226,8 @@ async def process_document(ctx,document_id:int):
             json.dumps(event)
         )
         # 7. Generate embeddings from chunks
+
+        log_memory("Before generating embeddings")
         
         try:
             logger.info("Extracting embeddings for document_id: %s with %s chunks", document_id, len(chunks))
@@ -215,6 +237,8 @@ async def process_document(ctx,document_id:int):
         except Exception:
             logger.exception("Failed to extract embeddings for document_id: %s", document_id)
             raise
+
+        log_memory("After generating embeddings")
 
         logger.info("Extracted embeddings for document_id: %s", document_id)
         # 8. Update document_status through pubsub
@@ -228,6 +252,7 @@ async def process_document(ctx,document_id:int):
             json.dumps(event)
         )
         # 9. Save chunks and embeddings in DB
+        log_memory("Before save chunks and embeddings in DB")
         
         try:
             await save_document_chunk_details(document_id,chunks, embeddings)
@@ -236,6 +261,7 @@ async def process_document(ctx,document_id:int):
             raise
 
         # 10. Update document status to COMPLETED
+        log_memory("After save chunks and embeddings in DB")
         
         await updateDocumentStatus(
             document_id,
@@ -295,10 +321,12 @@ async def startup(ctx):
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(funcName)s: %(message)s",level=logging.INFO)
     
     logger.info("Started ARQ Worker")
+    log_memory("Before loading embedding model")
     
     ctx["embedding_model"]=await asyncio.to_thread(load_embedding_model)
 
     logger.info("Embedding model loaded")
+    log_memory("After loading embedding model")
 
     if IS_PRODUCTION:
         # s3_client for ObjectStorage
@@ -331,3 +359,4 @@ class WorkerSettings:
     )
     job_timeout = 30 * 60
     max_tries=MAX_JOB_TRIES
+    max_jobs=1

@@ -492,8 +492,8 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
 
     monkeypatch.setattr(main, "check_user_usage_quota", mock_check_user_usage_quota)    
     
-    response=client.get(f"/documents/{document_id}/search",
-    params={
+    response=client.post(f"/documents/{document_id}/search",
+    json={
         "query":query
     })
 

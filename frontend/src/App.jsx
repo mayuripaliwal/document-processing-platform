@@ -9,6 +9,7 @@ import {BrowserRouter, Routes, Route} from "react-router-dom";
 import {AUTH_STATUSES} from "./AuthConfig";
 import SingleDocument from "./SingleDocument";
 import { Analytics } from "@vercel/analytics/react"
+import Demo from "./Demo";
 
 function App() {
   const BACKEND_URL=import.meta.env.VITE_BACKEND_URL;
@@ -70,6 +71,7 @@ function App() {
         <Route path="/" element={<LandingPage/>}></Route>
         <Route path="/signup" element={<Signup/>}></Route>
         <Route path="/signin" element={<Signin setAuthStatus={setAuthStatus}/>}></Route>
+        <Route path="/demo" element={<Demo/>}></Route>
         <Route path="/*" element={<Signin setAuthStatus={setAuthStatus}/>}></Route>
         </>
       )

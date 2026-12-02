@@ -4,13 +4,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from 'remark-gfm';
 import removeMarkdown from 'remove-markdown';
 
-export default function AskDocuments({setAuthStatus, documentId, setPageNumber, setSelectedBboxes, pageNumber}){
+export default function AskDocuments({setAuthStatus, setPageNumber, setSelectedBboxes, pageNumber, searchUrl, query, setQuery, exampleQuestions}){
     const BACKEND_URL=import.meta.env.VITE_BACKEND_URL;
     const MAX_QUERY_LENGTH = 200;
     
     const [loading, setLoading]=useState(false);
-
-    const [query, setQuery]=useState("");
 
     const [answer, setAnswer] = useState(null);
 
@@ -19,13 +17,15 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
     async function handleSearch(event){
         event.preventDefault();
         setLoading(true);
+        const payload={query:query};
         try {
-            const response = await fetch(`${BACKEND_URL}/documents/${documentId}/search/?query=${encodeURIComponent(query.trim())}`,{
-                method:"GET",
+            const response = await fetch(searchUrl,{
+                method:"POST",
                 credentials:"include",
                 headers:{
                     "Content-Type":"application/json"
-                }
+                },
+                body:JSON.stringify(payload)
             });
 
             if (!response.ok){
@@ -42,7 +42,7 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
                     setAnswer(null);
                 }
                 else if (response.status===429){
-                    setSearchError("Daily usage quota exceeded. Please try again after usage limit resets.");
+                    setSearchError("Rate limit exceeded. Please try again after usage limit resets.");
                     setAnswer(null);
                 }
                 else{
@@ -74,15 +74,28 @@ export default function AskDocuments({setAuthStatus, documentId, setPageNumber, 
         className="w-full max-w-4xl px-4 sm:px-6 mx-auto"
         >
         <header className="mb-8 text-center">
-            <div className="mb-4 text-4xl">✦</div>
 
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-                Ask your documents
+            <h1 className="mt-4 text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
+                Ask this document
             </h1>
 
             <p className="mt-3 text-sm sm:text-base text-gray-500">
-                Find answers from your uploaded PDFs using AI.
+                Find answers from this document using AI.
             </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+                {exampleQuestions && exampleQuestions.map((question, index) => (
+                    <button
+                        key={index}
+                        onClick={() => setQuery(question)}
+                        className="text-sm px-3 py-2 rounded-lg
+                                border border-slate-200
+                                hover:bg-blue-50 hover:border-blue-300
+                                transition-colors text-left"
+                    >
+                        {question}
+                    </button>
+                ))}
+            </div>
         </header>
         {/* Search form */}
         <form

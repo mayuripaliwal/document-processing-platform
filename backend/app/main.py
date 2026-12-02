@@ -91,8 +91,8 @@ DAILY_USER_USAGE_QUOTA_SCRIPT="""
     return 1
 """
 
-DEMO_USER_ID=int(os.environ["DEMO_USER_ID"])
-DEMO_DOCUMENT_ID=int(os.environ["DEMO_DOCUMENT_ID"])
+DEMO_USER_ID=int(os.getenv["DEMO_USER_ID"])
+DEMO_DOCUMENT_ID=int(os.getenv["DEMO_DOCUMENT_ID"])
 
 limiter=Limiter(
     key_func=get_remote_address

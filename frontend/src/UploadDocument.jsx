@@ -67,6 +67,9 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
             else if (status===500){
                 setFileUploadErrorMessage("Unable to upload file. Please try again.");
             }
+            else if (status===429){
+                setFileUploadErrorMessage("Daily file upload limit exceeded. Please try again when limit resets.")
+            }
             else setFileUploadErrorMessage("Unable to connect to the server. Please try again.");
         }
         finally{

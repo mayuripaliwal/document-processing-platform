@@ -437,7 +437,7 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
 
     ctx={
         "file_storage":client.app.state.file_storage,
-        "embedding_model":client.app.state.embedding_model,
+        "embedding_client":client.app.state.embedding_client,
         "job_try":1,
         "redis":redis_client
     }

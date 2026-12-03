@@ -15,7 +15,7 @@ from jwt import InvalidTokenError, ExpiredSignatureError
 from pathlib import Path
 from contextlib import asynccontextmanager
 from arq.connections import create_pool, RedisSettings
-from app.embeddings import load_embedding_model
+from app.embeddings import IEmbedding, LocalEmbedding, APIEmbedding
 from openai import AsyncOpenAI
 import json
 import logging
@@ -108,8 +108,12 @@ async def lifespan(app:FastAPI):
 
     s3_client=None
     try:
-        logger.info("Initializing embedding model...")
-        app.state.embedding_model=await run_in_threadpool(load_embedding_model)
+        logger.info("Initializing Embedding client...")
+        app.state.embedding_client=None
+        if IS_PRODUCTION:
+            app.state.embedding_client=APIEmbedding()
+        else:
+            app.state.embedding_client=await run_in_threadpool(LocalEmbedding)
         # ObjectStorage
         logger.info("Initializing storage service...")
         if IS_PRODUCTION:
@@ -309,6 +313,7 @@ async def logout(response:Response):
     }
 
 @app.post('/documents',status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/day")
 async def postDocument(request:Request, file:UploadFile= File(...),user_id:int=Depends(get_user),db=Depends(get_db)):
     """
     - Stores the given file for the given user
@@ -317,6 +322,7 @@ async def postDocument(request:Request, file:UploadFile= File(...),user_id:int=D
     - Returns 413 when file size exceeds maximum size of 10 MiB
     - Returns 415 when file type is not PDF
     - Returns 400 when file name is invalid
+    - Returns 429 when rate limited
     """
     #1. Check file size and file type
     #2. try to save the file
@@ -476,15 +482,11 @@ async def search_documents(request:Request,document_id:int, search_query:SearchQ
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Search query cannot be empty."
         )
-    try:
-        embedding_model=request.app.state.embedding_model
-    except Exception:
-        logger.exception("Failed to load embedding model")
     answer=await getSearchAnswer(
         query=query, 
         document_id=document_id,
         user_id=user_id, 
-        embedding_model=embedding_model,
+        embedding_client=request.app.state.embedding_client,
         groq_client=request.app.state.groq_client,
         db=db
         )
@@ -548,19 +550,11 @@ async def searchDemoDocument(request:Request, search_query:SearchQuery, db=Depen
         )
 
     await check_user_usage_quota(request, DEMO_USER_ID)
-    try:
-        embedding_model=request.app.state.embedding_model
-    except Exception:
-        logger.exception("Failed to load embedding model")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="This service is currently unavailable."
-        )
     answer=await getSearchAnswer(
         query=query, 
         document_id=DEMO_DOCUMENT_ID,
         user_id=DEMO_USER_ID, 
-        embedding_model=embedding_model,
+        embedding_client=request.app.state.embedding_client,
         groq_client=request.app.state.groq_client,
         db=db
         )
@@ -642,7 +636,7 @@ async def createUser(email:str,password_hash:str,db:AsyncSession):
 async def getUserByEmail(email:str,db:AsyncSession):
     """
     - Db helper to fetch user_id,password_hash from a given email
-    - Returns none when email does not exist or user_id is `DEMO_USER_ID`
+    - Returns none when email does not exist
     """
 
     result=await db.execute(
@@ -652,11 +646,6 @@ async def getUserByEmail(email:str,db:AsyncSession):
     user=result.one_or_none()
 
     if user is None:
-        return None
-
-    user_id, _=user
-
-    if user_id==DEMO_USER_ID:
         return None
 
     return user
@@ -792,20 +781,12 @@ async def deleteDocumentByID(document_id:int, user_id:int, db:AsyncSession)->boo
         await db.rollback()
         raise
 
-def get_query_embedding(query:str, embedding_model):
-    """
-    - Return query embedding for given query using given embedding model
-    """
-    query_embedding= next(embedding_model.query_embed(query))
-    query_embedding=query_embedding.tolist()
-    return query_embedding
-
-async def getSearchAnswer(groq_client, query:str, user_id:int, document_id:int, embedding_model, db):
+async def getSearchAnswer(groq_client, query:str, user_id:int, document_id:int, embedding_client, db):
     """
     - DB helper to get answer for a search query 
     - Returns None when could not generate an answer
     """
-    query_embedding=await run_in_threadpool(get_query_embedding,query, embedding_model)
+    query_embedding=await embedding_client.generate_query_embedding(query)
 
     rrf_rank_constant=60
 

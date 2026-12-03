@@ -6,7 +6,7 @@ from sqlalchemy import select, update, text
 from sqlalchemy.dialects.postgresql import insert
 import asyncio
 import sys
-from app.embeddings import load_embedding_model
+from app.embeddings import IEmbedding, LocalEmbedding, APIEmbedding
 import logging
 from app.storage import ObjectStorage, IFileStorage, LocalStorage, FILE_STORAGE_DIR
 from typing import BinaryIO
@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 import pymupdf
 import json
 import psutil
+from arq import Retry
 
 load_dotenv()
 
@@ -32,6 +33,8 @@ if sys.platform=="win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 MAX_JOB_TRIES=3
+
+BASE_DELAY=5
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -90,7 +93,7 @@ async def extract_document_storage_key(document_id:int)->tuple | None:
         
         return (storage_key, user_id)
 
-async def extract_embeddings(chunks,model):
+async def extract_embeddings(chunks,embedding_client:IEmbedding):
     """
     - Extracts embeddings from each chunk
     """
@@ -98,9 +101,9 @@ async def extract_embeddings(chunks,model):
     for chunk in chunks:
         chunk_texts.append(chunk.text)
 
-    embeddings=await asyncio.to_thread(lambda:list(model.embed(chunk_texts, batch_size=1)))
+    embeddings=await embedding_client.generate_embeddings(chunk_texts)
 
-    return [embedding.tolist() for embedding in embeddings]
+    return embeddings
 
 def extract_chunks(file:BinaryIO):
     """
@@ -211,7 +214,7 @@ async def process_document(ctx,document_id:int):
             chunks=await asyncio.to_thread(extract_chunks,file)
         except Exception:
             logger.exception("Failed to extract text for document_id: %s", document_id)
-            raise
+            raise Retry(defer=ctx["job_try"]*BASE_DELAY)
         finally:
             file.close()
         log_memory("After chunking")
@@ -231,12 +234,12 @@ async def process_document(ctx,document_id:int):
         
         try:
             logger.info("Extracting embeddings for document_id: %s with %s chunks", document_id, len(chunks))
-            model=ctx["embedding_model"]
-            embeddings=await extract_embeddings(chunks, model)
+            embedding_client=ctx["embedding_client"]
+            embeddings=await extract_embeddings(chunks, embedding_client)
             
         except Exception:
             logger.exception("Failed to extract embeddings for document_id: %s", document_id)
-            raise
+            raise Retry(defer=ctx["job_try"]*BASE_DELAY)
 
         log_memory("After generating embeddings")
 
@@ -258,7 +261,7 @@ async def process_document(ctx,document_id:int):
             await save_document_chunk_details(document_id,chunks, embeddings)
         except Exception:
             logger.exception("Failed to save chunks and embeddings for document_id: %s", document_id)
-            raise
+            raise Retry(defer=ctx["job_try"]*BASE_DELAY)
 
         # 10. Update document status to COMPLETED
         log_memory("After save chunks and embeddings in DB")
@@ -321,12 +324,15 @@ async def startup(ctx):
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(funcName)s: %(message)s",level=logging.INFO)
     
     logger.info("Started ARQ Worker")
-    log_memory("Before loading embedding model")
+    log_memory("Before loading embedding client")
     
-    ctx["embedding_model"]=await asyncio.to_thread(load_embedding_model)
+    if IS_PRODUCTION:
+        ctx["embedding_client"]=APIEmbedding()
+    else:
+        ctx["embedding_client"]=await asyncio.to_thread(LocalEmbedding)
 
-    logger.info("Embedding model loaded")
-    log_memory("After loading embedding model")
+    logger.info("Embedding client loaded")
+    log_memory("After loading embedding client")
 
     if IS_PRODUCTION:
         # s3_client for ObjectStorage

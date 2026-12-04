@@ -388,6 +388,7 @@ async def postDocument(request:Request, file:UploadFile= File(...),user_id:int=D
 
     try:
         await request.app.state.redis_pool.enqueue_job("process_document",document_id)
+        logger.info("Enqueued process_document for document_id: %s", document_id)
     except Exception:
         logger.exception("Failed to enqueue process_document job for document_id: %s", document_id)
         pass
@@ -535,8 +536,8 @@ async def getDocumentFile(document_id: int, user_id:int=Depends(get_user),db=Dep
     )
 
 @app.post('/demo/documents/search', status_code=status.HTTP_200_OK)
-@limiter.limit("2/minute")
-@limiter.limit("2/day")
+@limiter.limit("5/minute")
+@limiter.limit("10/day")
 async def searchDemoDocument(request:Request, search_query:SearchQuery, db=Depends(get_db)):
     """
     - Returns answer to query from demo document

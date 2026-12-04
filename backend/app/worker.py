@@ -116,7 +116,7 @@ def extract_chunks(file:BinaryIO):
     with pymupdf.open(stream=file, filetype="pdf") as pdf:
         log_memory("Pymupdf opened file for chunking")
         
-        chunks=pdf.to_chunks(max_tokens=400, use_ocr=False)
+        chunks=pdf.to_chunks(max_tokens=400)
 
     return chunks
 
@@ -325,12 +325,16 @@ async def startup(ctx):
     
     logger.info("Started ARQ Worker")
     log_memory("Before loading embedding client")
-    
-    if IS_PRODUCTION:
-        ctx["embedding_client"]=APIEmbedding()
-    else:
-        ctx["embedding_client"]=await asyncio.to_thread(LocalEmbedding)
 
+    try:
+    
+        if IS_PRODUCTION:
+            ctx["embedding_client"]=APIEmbedding()
+        else:
+            ctx["embedding_client"]=await asyncio.to_thread(LocalEmbedding)
+    except Exception:
+        logger.exception("Failed to initialize embedding client")
+        raise
     logger.info("Embedding client loaded")
     log_memory("After loading embedding client")
 

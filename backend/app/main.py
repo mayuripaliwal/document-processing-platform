@@ -876,6 +876,8 @@ async def getSearchAnswer(groq_client, query:str, user_id:int, document_id:int, 
         actual_sources.add(chunk_id)
         source_id_to_result_index_mapping[chunk_id]=index
 
+    logger.info("%s chunks retrieved for query on document_id: %s", len(search_results_for_llm), document_id)
+
     answer_parts=await generate_answer(query, search_results_for_llm, groq_client)
 
     if answer_parts is None:

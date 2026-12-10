@@ -46,12 +46,12 @@ class LocalEmbedding(IEmbedding):
             raise ValueError(f"Maximum supported chunks: {self.MAX_CHUNKS}")
         embeddings=await asyncio.to_thread(self.model.embed,chunks, batch_size=1)
 
-        return list(embeddings)
+        return [embedding.tolist() for embedding in embeddings]
 
     async def generate_query_embedding(self, query:str)->list[float]:
         embedding=await asyncio.to_thread(lambda:next(self.model.query_embed(query)))
 
-        return list(embedding)
+        return embedding.tolist()
 
 class APIEmbedding(IEmbedding):
     """

@@ -21,7 +21,10 @@ import json
 import logging
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from app.storage import FileTooLargeError, InvalidFileNameError, MAX_FILE_READ_BYTES, IFileStorage, LocalStorage, ObjectStorage, FILE_STORAGE_DIR
+from app.storage import (
+    FileTooLargeError, InvalidFileNameError, MAX_FILE_READ_BYTES, IFileStorage, 
+    LocalStorage, ObjectStorage, FILE_STORAGE_DIR, FilePageLimitExceeded
+)
 import boto3
 from typing import BinaryIO
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -355,6 +358,11 @@ async def postDocument(request:Request, file:UploadFile= File(...),user_id:int=D
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid filename."
         )
+    except FilePageLimitExceeded:
+        raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid filename."
+            ) 
     except Exception as save_document_exception:
         logger.exception("Failed to save document file: %s in storage.", file.filename)
         raise HTTPException(

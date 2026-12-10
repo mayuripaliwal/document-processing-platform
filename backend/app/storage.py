@@ -5,6 +5,7 @@ from fastapi import UploadFile
 from abc import ABC, abstractmethod
 from botocore.exceptions import ClientError
 from io import BytesIO
+import pymupdf
 
 MAX_FILE_SIZE_BYTES=10485760
 MAX_FILE_READ_BYTES=1048576
@@ -19,6 +20,12 @@ class FileTooLargeError(Exception):
 class InvalidFileNameError(Exception):
     """
     File does not have a valid file name
+    """
+    pass
+
+class FilePageLimitExceeded(Exception):
+    """
+    - File exceeds allowed max page count
     """
     pass
 
@@ -149,6 +156,12 @@ class ObjectStorage(IFileStorage):
     """
     def __init__(self, s3_client):
         self.s3_client=s3_client
+        self._MAX_PAGE_COUNT=2
+
+    def is_within_page_limit(self,file:BinaryIO)->bool:
+        file_bytes=file.read()
+        with pymupdf.open(stream=file_bytes, filetype="pdf") as doc:
+            return len(doc)<=self._MAX_PAGE_COUNT
 
     def save(self,file:BinaryIO, filename:str)->str:
         """
@@ -166,6 +179,11 @@ class ObjectStorage(IFileStorage):
 
         if file_size>self.getMaxFileSize():
             raise FileTooLargeError("File exceeds maximum allowed file size")
+
+        file.seek(0)
+
+        if not self.is_within_page_limit(file):
+            raise FilePageLimitExceeded(f"File exceeds maximum pages allowed: {self._MAX_PAGE_COUNT}")
 
         file.seek(0) # move cursor to beginning of file
 

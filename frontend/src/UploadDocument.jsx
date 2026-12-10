@@ -54,6 +54,9 @@ export default function UploadDocument({setNewUpload, setAuthStatus}) {
             if (status===413){
                 setFileUploadErrorMessage("Could not upload file. File size exceeds upload limit")
             }
+            else if (status===422){
+                setFileUploadErrorMessage("Could not upload file. File size exceeds maximum allowed pages.")
+            }
             else if (status===415){
                 setFileUploadErrorMessage("Could not upload file. File is not a valid PDF.")
             }

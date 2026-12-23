@@ -36,3 +36,4 @@ gradio_client==2.7.2
 opentelemetry-api==1.45.0
 
 rapidocr==3.10.0
+tiktoken==0.14.0

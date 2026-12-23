@@ -49,3 +49,4 @@ slowapi==0.1.10
 wrapt==2.5.2
 
 opentelemetry-api==1.45.0
+tiktoken==0.14.0

@@ -120,9 +120,9 @@ DAILY_USER_USAGE_QUOTA_SCRIPT="""
 
 DEMO_USER_ID=int(os.getenv("DEMO_USER_ID")) if os.getenv("DEMO_USER_ID") else None
 DEMO_DOCUMENT_ID=int(os.getenv("DEMO_DOCUMENT_ID")) if os.getenv("DEMO_DOCUMENT_ID") else None
-MAX_INPUT_TOKENS=int(os.environ["MAX_INPUT_TOKENS"])
-MAX_OUTPUT_TOKENS=int(os.environ["MAX_OUTPUT_TOKENS"])
-MAX_ALLOWED_TOKENS=int(os.environ["MAX_ALLOWED_TOKENS"])
+MAX_INPUT_TOKENS=int(os.getenv("MAX_INPUT_TOKENS")) if IS_PRODUCTION else 5000
+MAX_OUTPUT_TOKENS=int(os.getenv("MAX_OUTPUT_TOKENS")) if IS_PRODUCTION else 3000
+MAX_ALLOWED_TOKENS=int(os.getenv("MAX_ALLOWED_TOKENS")) if IS_PRODUCTION else 8000
 limiter=Limiter(
     key_func=get_remote_address
 )

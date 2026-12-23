@@ -1,25 +1,28 @@
 # Background worker for processing an uploaded document
-from arq.connections import RedisSettings
-from app.database import SessionLocal
-from app.models import Document, DocumentChunk, DocumentStatus
-from sqlalchemy import select, update, text
-from sqlalchemy.dialects.postgresql import insert
 import asyncio
-import sys
-from app.embeddings import IEmbedding, LocalEmbedding, APIEmbedding
+import json
 import logging
-from app.storage import ObjectStorage, IFileStorage, LocalStorage, FILE_STORAGE_DIR
-from typing import BinaryIO
-import boto3
 import os
+import sys
+from contextlib import asynccontextmanager
+from typing import BinaryIO
+
+import boto3
+import psutil
+import pymupdf
+from arq import Retry
+from arq.connections import RedisSettings
+from arq.worker import create_worker
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from arq.worker import create_worker
-from contextlib import asynccontextmanager
-import pymupdf
-import json
-import psutil
-from arq import Retry
+from sqlalchemy import select, text, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app.database import SessionLocal
+from app.embeddings import APIEmbedding, IEmbedding, LocalEmbedding
+from app.estimate_tokens import estimate_tokens
+from app.models import Document, DocumentChunk, DocumentStatus
+from app.storage import FILE_STORAGE_DIR, IFileStorage, LocalStorage, ObjectStorage
 
 load_dotenv()
 
@@ -109,6 +112,7 @@ def extract_chunks(file:BinaryIO):
     """
     Returns chunks of max_size=400 from given file
     """
+    MAX_TOKENS_PER_CHUNK=400
     log_memory("Before seeking file for chunking")
     file.seek(0)
     log_memory("After seeking file for chunking")
@@ -116,7 +120,10 @@ def extract_chunks(file:BinaryIO):
     with pymupdf.open(stream=file, filetype="pdf") as pdf:
         log_memory("Pymupdf opened file for chunking")
         
-        chunks=pdf.to_chunks(max_tokens=400)
+        chunks=pdf.to_chunks(
+            max_tokens=MAX_TOKENS_PER_CHUNK,
+            tokenizer=estimate_tokens
+        )
 
     return chunks
 

@@ -4,10 +4,15 @@ from app import main
 import pytest
 from app.storage import LocalStorage
 from sqlalchemy.exc import SQLAlchemyError
-from app.models import DocumentStatus
+from app.enums import DocumentStatus
 from sqlalchemy import text
 from app import worker
 import redis.asyncio as redis
+
+from app.schemas import (
+    AnswerResponse,
+    AnswerPart
+)
 
 if sys.platform=="win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -478,12 +483,14 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
 
     async def mock_generate_answer(query:str, search_results:list[dict[str, int | str]], groq_client):
         relevant_chunk_id=3
-        return [
-            {
-                "text":answer_part,
-                "citations":[relevant_chunk_id]
-            }
-        ]
+        return AnswerResponse(
+            answer_parts=[
+                AnswerPart(
+                    text=answer_part,
+                    citations=[relevant_chunk_id]
+                ),
+            ]
+        )
         
     monkeypatch.setattr(main, "generate_answer", mock_generate_answer)
 

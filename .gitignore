@@ -223,5 +223,6 @@ __marimo__/
 /sample_data
 /backend/tests/test_llm.py
 
-/backend/evaluation
+/backend/app/evals
 /videos
+*.csv

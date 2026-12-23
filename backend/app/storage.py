@@ -1,11 +1,12 @@
+from abc import ABC, abstractmethod
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
-from fastapi import UploadFile
-from abc import ABC, abstractmethod
-from botocore.exceptions import ClientError
-from io import BytesIO
+
 import pymupdf
+from botocore.exceptions import ClientError
+from fastapi import UploadFile
 
 MAX_FILE_SIZE_BYTES=10485760
 MAX_FILE_READ_BYTES=1048576

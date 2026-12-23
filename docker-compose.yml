@@ -34,6 +34,7 @@ services:
       alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     volumes:
       - uploads:/app/uploads
+      - ./backend/app/evals/recall:/app/app/evals/recall
     healthcheck:
       test: ["CMD", "python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
       interval: 10s

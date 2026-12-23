@@ -1,18 +1,23 @@
-from app.database import Base
-from sqlalchemy import BigInteger, ForeignKey, String, Text, DateTime, func, Enum as SQLEnum, Integer, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
 from datetime import datetime
-from enum import Enum
-from pgvector.sqlalchemy import Vector
-from sqlalchemy.dialects.postgresql import JSONB
 
-class DocumentStatus(Enum):
-    """States -'UPLOADED', 'PROCESSING', 'COMPLETED', 'FAILED'
-    """
-    UPLOADED="UPLOADED"
-    PROCESSING="PROCESSING"
-    COMPLETED="COMPLETED"
-    FAILED="FAILED"
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+from app.enums import DocumentStatus
+
 
 class Document(Base):
     """

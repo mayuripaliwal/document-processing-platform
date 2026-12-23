@@ -1,8 +1,10 @@
-from abc import ABC,abstractmethod
 import asyncio
-from openai import AsyncOpenAI
 import os
+from abc import ABC, abstractmethod
+
 from dotenv import load_dotenv
+from openai import AsyncOpenAI
+
 
 class IEmbedding(ABC):
     """

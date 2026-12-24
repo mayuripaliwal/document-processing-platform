@@ -15,14 +15,8 @@ class SearchQuery(BaseModel):
     query:str=Field(min_length=1, max_length=200)
 
 class AnswerPart(BaseModel):
-    """
-    A valid answer part with its citations.
-    """
     text:str
-    citations:list[int]
+    citations:list[int]=Field(min_length=0,max_length=10)
 
 class AnswerResponse(BaseModel):
-    """
-    Answer response comprising of answer parts
-    """
     answer_parts:list[AnswerPart]

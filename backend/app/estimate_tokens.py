@@ -1,9 +1,9 @@
 import tiktoken
 
 TOKENIZER="o200k_harmony"
+encoding=tiktoken.get_encoding(TOKENIZER)
 
-def estimate_tokens(text:str,tokenizer:str=TOKENIZER)->int:
-    """- Uses `o200k_harmony` tokenizer when tokenizer not provided"""
-    encoding=tiktoken.get_encoding(tokenizer)
+def estimate_tokens(text:str)->int:
+    """- Uses `o200k_harmony` tokenizer."""
     
     return len(encoding.encode(text))

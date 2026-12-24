@@ -4,7 +4,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 import boto3
 import jwt
@@ -31,6 +31,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sqlalchemy import delete, select, text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,7 +44,7 @@ from app.prompt_templates import (
     user_prompt_template,
 )
 from app.retrieval import getRetrievedResults
-from app.schemas import AnswerResponse, SearchQuery, UserAccount
+from app.schemas import AnswerPart, AnswerResponse, SearchQuery, UserAccount
 from app.storage import (
     FILE_STORAGE_DIR,
     MAX_FILE_READ_BYTES,
@@ -123,6 +124,8 @@ DEMO_DOCUMENT_ID=int(os.getenv("DEMO_DOCUMENT_ID")) if os.getenv("DEMO_DOCUMENT_
 MAX_INPUT_TOKENS=int(os.getenv("MAX_INPUT_TOKENS")) if IS_PRODUCTION else 5000
 MAX_OUTPUT_TOKENS=int(os.getenv("MAX_OUTPUT_TOKENS")) if IS_PRODUCTION else 3000
 MAX_ALLOWED_TOKENS=int(os.getenv("MAX_ALLOWED_TOKENS")) if IS_PRODUCTION else 8000
+REQUEST_TIMEOUT=15.0
+MAX_RETRIES=0
 limiter=Limiter(
     key_func=get_remote_address
 )
@@ -133,7 +136,12 @@ async def lifespan(app:FastAPI):
     redis_pool=await create_pool(RedisSettings.from_dsn(REDIS_URL))
     app.state.redis_pool=redis_pool
     logger.info("Initializing groq client...")
-    app.state.groq_client=AsyncOpenAI(api_key=GROQ_API_KEY, base_url="https://api.groq.com/openai/v1")
+    app.state.groq_client=AsyncOpenAI(
+        api_key=GROQ_API_KEY, 
+        base_url="https://api.groq.com/openai/v1", 
+        max_retries=MAX_RETRIES, 
+        timeout=REQUEST_TIMEOUT,
+        )
 
     s3_client=None
     try:
@@ -823,32 +831,65 @@ async def getSearchAnswer(groq_client:AsyncOpenAI, query:str, user_id:int, docum
     """
     query_embedding=await embedding_client.generate_query_embedding(query)
 
-    result=await getRetrievedResults(db,user_id,document_id,query_embedding,query)
-    if not result:
-        return []
+    logger.info(f"Retrieving from document: {document_id} for user:{user_id}")
+    results:list[RowMapping]=await getRetrievedResults(db,user_id,document_id,query_embedding,query)
+    logger.info("%s chunks retrieved for query on document_id: %s", len(results), document_id)
+    if not results:
+        return [] # No information to generate any answer.
 
     search_results_for_llm:list[dict[str,int|str]]=[]
 
-    source_id_to_result_index_mapping={}
+    source_id_to_result_index_mapping:dict[int,int]={}
 
-    actual_sources=set()
+    actual_sources:set[int]=set()
 
-    for index, (chunk_id, content, _, section_title,_,_) in enumerate(result):
+    for index, result in enumerate(results):
         search_results_for_llm.append({
-            "source_id":chunk_id,
-            "section_title":section_title,
-            "content":content,
+            "source_id":result["chunk_id"],
+            "section_title":result["section_title"],
+            "content":result["content"],
         })
-        actual_sources.add(chunk_id)
-        source_id_to_result_index_mapping[chunk_id]=index
+        actual_sources.add(result["chunk_id"])
+        source_id_to_result_index_mapping[result["chunk_id"]]=index
 
-    logger.info("%s chunks retrieved for query on document_id: %s", len(search_results_for_llm), document_id)
+    llm_response=await generate_answer(query, search_results_for_llm, groq_client)
 
-    answer_parts:AnswerResponse|None=await generate_answer(query, search_results_for_llm, groq_client)
+    if llm_response is None:
+        logger.info(f"LLM unavailable or returned invalid response, returning fallback answer with {len(results)} retrieved chunks.")
+        search_answer = get_fallback_answer(results)
+        return search_answer
+    
+    answer_parts:AnswerResponse=llm_response
+    search_answer=get_answer_with_metadata(answer_parts,actual_sources,results,source_id_to_result_index_mapping)
 
-    if answer_parts is None:
-        return None
+    return search_answer
+    
+def get_fallback_answer(results:list[RowMapping]):
+    """
+    - Returns fallback answer when LLM is unavailable or returns invalid response
+    """
+    message="Couldn't find a direct answer to your question, but here are the closest matching sections from your document: "
 
+    metadata=[]
+
+    final_answer=[]
+
+    for result in results:
+        metadata.append({
+            "page_no":result["page_no"],
+            "section_title":result["section_title"],
+            "bboxes":result["bboxes"],
+            "content":result["content"]
+        })
+
+    final_answer.append({
+        "answer_part":message,
+        "citations":metadata
+    })
+
+    return final_answer
+
+def get_answer_with_metadata(answer_parts:AnswerResponse,actual_sources:set[int],result:list[RowMapping],source_id_to_result_index_mapping:dict[int,int]):
     final_answer=[]
 
     for answer in answer_parts.answer_parts:
@@ -857,10 +898,10 @@ async def getSearchAnswer(groq_client:AsyncOpenAI, query:str, user_id:int, docum
         for source_id in answer.citations:
             if source_id in actual_sources:
                 meta_data.append({
-                    "page_no":result[source_id_to_result_index_mapping[source_id]][2],
-                    "section_title":result[source_id_to_result_index_mapping[source_id]][3],
-                    "bboxes":result[source_id_to_result_index_mapping[source_id]][4],
-                    "content":result[source_id_to_result_index_mapping[source_id]][1]
+                    "page_no":result[source_id_to_result_index_mapping[source_id]]["page_no"],
+                    "section_title":result[source_id_to_result_index_mapping[source_id]]["section_title"],
+                    "bboxes":result[source_id_to_result_index_mapping[source_id]]["bboxes"],
+                    "content":result[source_id_to_result_index_mapping[source_id]]["content"]
                 })
             else:
                 logger.info("LLM returned an unknown chunk citation: %s", source_id)
@@ -870,15 +911,15 @@ async def getSearchAnswer(groq_client:AsyncOpenAI, query:str, user_id:int, docum
                 "citations":meta_data
             }
         )
-        
     return final_answer
 
 async def generate_answer(query:str, search_results:list[dict[str, int | str]], groq_client:AsyncOpenAI)->AnswerResponse | None:
     """
     - Returns None when answer could not be generated
     - Generate answer from search results and query
-
     """
+    REQUEST_TIMEOUT=15.0
+    TEMPERATURE=0
     system_prompt=system_prompt_template.render(
         role="PDF document question answering",
         rules=[
@@ -905,6 +946,7 @@ async def generate_answer(query:str, search_results:list[dict[str, int | str]], 
         logger.info(f"Input tokens exceeds {MAX_INPUT_TOKENS=} {estimated_user_prompt_tokens=} {estimated_system_prompt_tokens=}")
         return None
     allowed_output_tokens=min(MAX_OUTPUT_TOKENS,MAX_ALLOWED_TOKENS-estimated_input_tokens)
+    logger.info(f"Calling LLM with {REQUEST_TIMEOUT=} {TEMPERATURE=} {estimated_input_tokens=} {allowed_output_tokens=}")
     try:
         response=await groq_client.chat.completions.parse(
             model=GROQ_MODEL,
@@ -920,8 +962,8 @@ async def generate_answer(query:str, search_results:list[dict[str, int | str]], 
             ],
             response_format= AnswerResponse,
             max_completion_tokens=allowed_output_tokens,
-            temperature=0
-
+            temperature=TEMPERATURE,
+            timeout=REQUEST_TIMEOUT,
         )
         choice=response.choices[0]
 
@@ -929,7 +971,18 @@ async def generate_answer(query:str, search_results:list[dict[str, int | str]], 
             logger.warning("LLM returned incomplete response.")
             return None
         
-        return choice.message.parsed
+        answer_response:AnswerResponse= choice.message.parsed
+
+        cited=0
+        
+        for answer_part in answer_response.answer_parts:
+            cited+=len(answer_part.citations)
+
+        if not cited:
+            logger.info("No sources cited by LLM.")
+            return None
+        
+        return answer_response
     
     except Exception:
         logger.exception("Failed to get llm response.")

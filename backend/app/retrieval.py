@@ -1,10 +1,13 @@
+from typing import Any
+
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import DocumentStatus
 
 
-async def getRetrievedResults(db:AsyncSession,user_id:int, document_id:int,query_embedding:list[float],query:str,rrf_rank_constant:int=60,similarity_threshold:float=0.7,top_k:int=10):
+async def getRetrievedResults(db:AsyncSession,user_id:int, document_id:int,query_embedding:list[float],query:str,rrf_rank_constant:int=60,similarity_threshold:float=0.7,top_k:int=10)->list[RowMapping]:
     """
     - Returns retrieved results from db for given user_id,document_id, query_embedding and query.
     """
@@ -77,9 +80,6 @@ async def getRetrievedResults(db:AsyncSession,user_id:int, document_id:int,query
         }
     )
 
-    result=result.all()
-
-    if not result:
-        return [] # Return empty list to indicate no records found 
+    result=result.mappings().all()
 
     return result

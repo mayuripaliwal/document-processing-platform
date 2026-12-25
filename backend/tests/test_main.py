@@ -1,18 +1,17 @@
 import asyncio
 import sys
-from app import main
-import pytest
-from app.storage import LocalStorage
-from sqlalchemy.exc import SQLAlchemyError
-from app.enums import DocumentStatus
-from sqlalchemy import text
-from app import worker
-import redis.asyncio as redis
 
-from app.schemas import (
-    AnswerResponse,
-    AnswerPart
-)
+import pytest
+import redis.asyncio as redis
+from app import main, worker
+from app.chunking import LocalChunking
+from app.document_status_publisher import DocumentStatusPublisher
+from app.enums import DocumentStatus
+from app.estimate_tokens import estimate_tokens
+from app.file_storage import LocalStorage
+from app.schemas import AnswerPart, AnswerResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 if sys.platform=="win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -431,7 +430,6 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
     assert response.status_code==201
 
     # store chunks and embeddings
-    monkeypatch.setattr(worker, "SessionLocal", test_session_local)
 
     REDIS_URL="redis://127.0.0.1:6379/0"
 
@@ -440,11 +438,18 @@ async def test_search_documents(client, test_pdf, test_session_local, db_session
         decode_responses=True
     )
 
+    class MockDocumentStatusPublisherClient(DocumentStatusPublisher):
+        async def publish_document_status(self,user_id,document_id, document_status,message=None):
+            print("Status published.")
+
     ctx={
         "file_storage":client.app.state.file_storage,
         "embedding_client":client.app.state.embedding_client,
+        "chunking_client":LocalChunking(estimate_tokens),
         "job_try":1,
-        "redis":redis_client
+        "redis":redis_client,
+        "document_status_publisher_client":MockDocumentStatusPublisherClient(),
+        "db_client":test_session_local
     }
 
     document_id=1
